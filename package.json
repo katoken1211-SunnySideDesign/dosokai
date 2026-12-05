@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "test:integration": "node tests/integration.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0",
+    "ws": "8.23.1"
+  },
+  "dependencies": {
+    "papaparse": "5.7.1"
+  }
+}

@@ -1,0 +1,8 @@
+.wrangler/
+.dev.vars*
+.env*
+dist/
+node_modules/
+*.csv
+*.sqlite*
+*.private.json

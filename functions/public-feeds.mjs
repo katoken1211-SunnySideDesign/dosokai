@@ -7,7 +7,10 @@ const quizFields = ['問題文'];
 
 export async function publicFeed(path, env) {
   const attendees = path === '/public-attendees.csv';
-  const sheet = attendees ? env.PUBLIC_ATTENDEES_SHEET_ID : env.PUBLIC_QUIZ_SHEET_ID;
+  const configured = attendees ? env.PUBLIC_ATTENDEES_SHEET_ID : env.PUBLIC_QUIZ_SHEET_ID;
+  const preview = env.FUNCTIONS_EMULATOR === 'true' && !configured;
+  const previewSheet = attendees ? env.PREVIEW_ATTENDEES_SHEET_ID : env.PREVIEW_QUIZ_SHEET_ID;
+  const sheet = configured || (preview ? previewSheet : '');
   const fields = attendees ? attendeeFields : quizFields;
   if (!sheet || !/^[\w-]+$/.test(sheet)) return new Response('', { status: 503 });
 
@@ -19,10 +22,15 @@ export async function publicFeed(path, env) {
       return new Response('', { status: 502 });
     }
     const { data, errors, meta } = Papa.parse(await upstream.text(), { delimiter: ',', header: true, skipEmptyLines: 'greedy' });
-    if (errors.length || meta.fields.length !== fields.length || !fields.every(field => meta.fields.includes(field))) {
+    const available = meta.fields ?? [];
+    if (errors.length || (!preview && available.length !== fields.length) ||
+        !fields.every(field => available.includes(field))) {
       return new Response('', { status: 502 });
     }
-    const rows = attendees ? data.filter(row => row[consent].startsWith('掲載OK')) : data;
+    const published = attendees
+      ? data.filter(row => /^掲載OK(?:\s|！|!|$)/u.test(row[consent]) && row['【掲載内容】名前'].trim())
+      : data.filter(row => row['問題文'].trim());
+    const rows = published.map(row => fields.map(field => row[field]));
     return new Response(Papa.unparse({ fields, data: rows }, { escapeFormulae: true }), {
       headers: { 'Content-Type': 'text/csv; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'public, max-age=60' },

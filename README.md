@@ -14,6 +14,10 @@ npm run dev
 
 `http://127.0.0.1:5180/admin/` を開きます。空のエミュレーターで統合テストを実行する場合は、`TEST_BASE_URL` に上記URLのオリジン、`TEST_ADMIN_PASSWORD` に検証用パスワードを設定して `npm run test:integration` を実行します。
 
+### 公開コンテンツのローカル確認
+
+既存の公開CSVをローカルで確認する場合は、`functions/.env.local` に `PREVIEW_ATTENDEES_SHEET_ID` と `PREVIEW_QUIZ_SHEET_ID` を設定します。エミュレーターは公開表示に必要な列だけを返し、参加予定メンバーは掲載許可のある回答だけを使用します。本番では以下の専用フィードを指定します。
+
 ## 公開前に行うこと
 
 1. 元の出欠フォーム・クイズフォームの回答シートを所有者が確認し、共有範囲を幹事など必要な人に限定します。旧 GitHub Pages から参照していた元シートは、Google 側で共有を制限するまで既知の URL から取得できます。

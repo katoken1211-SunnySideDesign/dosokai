@@ -159,20 +159,33 @@ async function resync() {
   }
 }
 
+function metric(label, value, className = '') {
+  const item = element('div', '', { className });
+  item.append(element('dt', label), element('dd', value));
+  return item;
+}
+
 function renderSummary() {
-  const { counts, expected, collected, remaining, progress } = totals(people);
-  const metrics = element('dl', '', { className: 'grid metrics' });
-  for (const [label, value] of [
-    ['一次会参加', counts.first + '名'], ['二次会参加', counts.second + '名'],
-    ['集金予定', yen(expected)], ['集金済み', yen(collected)], ['未集金', yen(remaining)], ['集金進捗', progress + '%'],
-  ]) {
-    const item = element('div');
-    item.append(element('dt', label), element('dd', value));
-    metrics.append(item);
+  const { byEvent, expected, collected, remaining, progress } = totals(people);
+  const cards = element('div', '', { className: 'summary-grid' });
+  for (const { key, label, amount } of events) {
+    const event = byEvent[key];
+    const card = element('section', '', { className: 'summary-card summary-' + key });
+    const heading = element('div', '', { className: 'summary-heading' });
+    heading.append(element('h3', label), element('span', event.attendees + '名 × ' + yen(amount)));
+    const amounts = element('dl', '', { className: 'amounts' });
+    amounts.append(metric('集金予定', yen(event.expected)), metric('集金済み', yen(event.collected), 'amount-paid'));
+    const bar = element('progress', '', { max: 100, value: event.progress });
+    bar.setAttribute('aria-label', label + 'の集金進捗');
+    const footer = element('div', '', { className: 'summary-footer' });
+    footer.append(element('span', '未集金 ' + yen(event.remaining)), element('strong', event.progress + '%'));
+    card.append(heading, amounts, bar, footer);
+    cards.append(card);
   }
-  const bar = element('progress', '', { max: 100, value: progress });
-  bar.setAttribute('aria-label', '集金進捗');
-  $('summary').replaceChildren(element('h2', '集金状況'), metrics, bar);
+  const overall = element('dl', '', { className: 'overall' });
+  overall.append(metric('合計予定', yen(expected)), metric('合計集金済み', yen(collected)),
+    metric('合計未集金', yen(remaining)), metric('全体進捗', progress + '%'));
+  $('summary').replaceChildren(cards, overall);
 }
 
 const compare = new Intl.Collator('ja', { numeric: true });
@@ -188,7 +201,7 @@ function renderPeople() {
     const ordered = sort === 'attendance'
       ? rank[a.first] - rank[b.first] || rank[a.second] - rank[b.second]
       : Number(!a[sort]) - Number(!b[sort]) || compare.compare(a[sort], b[sort]);
-    return ordered || compare.compare(a.name, b.name) || a.id - b.id;
+    return ordered || compare.compare(a.name, b.name) || compare.compare(a.id, b.id);
   });
   $('result').textContent = visible.length + ' / ' + people.length + '名';
   let cursor = $('people').firstChild;
@@ -238,7 +251,7 @@ function personCard(person, open = false) {
   if (meta) node.append(element('p', meta, { className: 'meta' }));
   const grid = element('div', '', { className: 'grid' });
   for (const { key, label, amount } of events) {
-    const event = element('div', '', { className: 'event' });
+    const event = element('div', '', { className: 'event event-' + key });
     const { group, select } = attendance(key, label + ' ' + yen(amount), person[key]);
     select.dataset.write = '';
     select.onchange = () => {

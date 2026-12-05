@@ -18,7 +18,7 @@ export async function publicFeed(path, env) {
     if (!upstream.ok || !upstream.headers.get('Content-Type')?.includes('csv')) {
       return new Response('', { status: 502 });
     }
-    const { data, errors, meta } = Papa.parse(await upstream.text(), { header: true, skipEmptyLines: 'greedy' });
+    const { data, errors, meta } = Papa.parse(await upstream.text(), { delimiter: ',', header: true, skipEmptyLines: 'greedy' });
     if (errors.length || meta.fields.length !== fields.length || !fields.every(field => meta.fields.includes(field))) {
       return new Response('', { status: 502 });
     }

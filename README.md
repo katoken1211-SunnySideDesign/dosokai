@@ -16,7 +16,7 @@ npm run dev
 
 ### 公開コンテンツのローカル確認
 
-既存の公開CSVをローカルで確認する場合は、`functions/.env.local` に `PREVIEW_ATTENDEES_SHEET_ID` と `PREVIEW_QUIZ_SHEET_ID` を設定します。エミュレーターは公開表示に必要な列だけを返し、参加予定メンバーは掲載許可のある回答だけを使用します。本番では以下の専用フィードを指定します。
+既存の公開CSVをローカルで確認する場合は、`functions/.env.local` に `PREVIEW_ATTENDEES_SHEET_ID` と `PREVIEW_QUIZ_SHEET_ID` を設定します。エミュレーターは公開表示に必要な列だけを返し、参加予定メンバーは掲載許可のある回答だけを使用します。本番では以下の専用フィードを指定します。既存の公開CSVから移行中は、サーバー側だけに `SOURCE_ATTENDEES_SHEET_ID` と `SOURCE_QUIZ_SHEET_ID` を設定でき、同じ列制限を適用します。元シートの共有は Google 側で管理します。
 
 ## 公開前に行うこと
 

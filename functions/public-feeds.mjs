@@ -10,7 +10,8 @@ export async function publicFeed(path, env) {
   const configured = attendees ? env.PUBLIC_ATTENDEES_SHEET_ID : env.PUBLIC_QUIZ_SHEET_ID;
   const preview = env.FUNCTIONS_EMULATOR === 'true' && !configured;
   const previewSheet = attendees ? env.PREVIEW_ATTENDEES_SHEET_ID : env.PREVIEW_QUIZ_SHEET_ID;
-  const sheet = configured || (preview ? previewSheet : '');
+  const source = attendees ? env.SOURCE_ATTENDEES_SHEET_ID : env.SOURCE_QUIZ_SHEET_ID;
+  const sheet = configured || (preview ? previewSheet : '') || source;
   const fields = attendees ? attendeeFields : quizFields;
   if (!sheet || !/^[\w-]+$/.test(sheet)) return new Response('', { status: 503 });
 
@@ -23,7 +24,7 @@ export async function publicFeed(path, env) {
     }
     const { data, errors, meta } = Papa.parse(await upstream.text(), { delimiter: ',', header: true, skipEmptyLines: 'greedy' });
     const available = meta.fields ?? [];
-    if (errors.length || (!preview && available.length !== fields.length) ||
+    if (errors.length || (configured && available.length !== fields.length) ||
         !fields.every(field => available.includes(field))) {
       return new Response('', { status: 502 });
     }

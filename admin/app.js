@@ -1,0 +1,410 @@
+import { events, normalize, statuses, totals, unpaid } from '../functions/model.mjs';
+import { initializeApp } from 'firebase/app';
+import { connectAuthEmulator, initializeAuth, inMemoryPersistence, signInWithCustomToken, signOut } from 'firebase/auth';
+import { connectFirestoreEmulator, doc, getFirestore, onSnapshot } from 'firebase/firestore';
+
+const $ = id => document.getElementById(id);
+const yen = value => value.toLocaleString('ja-JP') + '円';
+const time = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'short' });
+const formatTime = value => time.format(new Date(value));
+let people = [];
+let listener;
+let starting = false;
+let firebase;
+let online = false;
+let busy = false;
+let retry;
+let refreshQueue = Promise.resolve();
+let signedIn = false;
+let generation = 0;
+const drafts = new Map();
+const cards = new Map();
+
+function element(tag, text, props = {}) {
+  const node = Object.assign(document.createElement(tag), props);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function message(text = '') {
+  $('message').textContent = text;
+  $('message').hidden = !text;
+}
+
+function connection(connected) {
+  online = connected;
+  $('connection').hidden = connected || !signedIn;
+  $('connection').textContent = '同期が切断されています。再接続するまで更新できません。';
+  document.querySelectorAll('[data-write]').forEach(control => { control.disabled = !online || busy; });
+}
+
+async function api(path, data) {
+  const response = await fetch('./api/' + path, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    ...(data === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    }),
+  });
+  if (response.status === 401 && path !== 'login') showLogin();
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || 'サーバーと通信できませんでした。');
+  }
+  return response.json();
+}
+
+function showLogin() {
+  generation++;
+  signedIn = false;
+  clearTimeout(retry);
+  listener?.();
+  listener = undefined;
+  const auth = firebase?.auth;
+  if (auth) signOut(auth).catch(() => {});
+  people = [];
+  drafts.clear();
+  cards.clear();
+  $('people').replaceChildren();
+  $('summary').replaceChildren();
+  for (const id of ['create', 'import', 'login']) $(id).reset();
+  $('search').value = '';
+  $('dashboard').hidden = true;
+  $('login').hidden = false;
+  connection(false);
+}
+
+function refresh() {
+  const session = generation;
+  const run = refreshQueue.then(async () => {
+    if (session !== generation) return;
+    const snapshot = await api('people');
+    if (session !== generation) return;
+    people = snapshot.people;
+    $('setup').hidden = snapshot.initialized;
+    $('login').hidden = true;
+    $('dashboard').hidden = false;
+    signedIn = true;
+    renderSummary();
+    renderPeople();
+  });
+  refreshQueue = run.catch(() => {});
+  return run;
+}
+
+async function connect() {
+  if (!signedIn || listener || starting || !navigator.onLine) return;
+  starting = true;
+  const session = generation;
+  const retrySync = () => {
+    listener?.();
+    listener = undefined;
+    connection(false);
+    clearTimeout(retry);
+    if (signedIn) retry = setTimeout(resync, 3000);
+  };
+  try {
+    const { token, project, emulator } = await api('sync');
+    if (session !== generation) return;
+    if (!firebase) {
+      let config = { projectId: project, apiKey: 'demo-key' };
+      if (!emulator) {
+        const response = await fetch('/__/firebase/init.json');
+        if (!response.ok) throw new Error('Firebase の Web アプリ設定を確認してください。');
+        config = await response.json();
+        if (config.projectId !== project) throw new Error('Firebase のプロジェクト設定が一致しません。');
+      }
+      const app = initializeApp(config);
+      const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+      const db = getFirestore(app);
+      if (emulator) {
+        connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+        connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      }
+      firebase = { auth, db };
+    }
+    if (session !== generation) return;
+    await signInWithCustomToken(firebase.auth, token);
+    if (session !== generation) return;
+    listener = onSnapshot(doc(firebase.db, 'reunionSync', 'revision'), { includeMetadataChanges: true }, snapshot => {
+      if (session !== generation) return;
+      if (snapshot.metadata.fromCache) {
+        connection(false);
+        return;
+      }
+      refresh().then(() => {
+        if (session === generation) connection(navigator.onLine);
+      }).catch(retrySync);
+    }, retrySync);
+  } catch {
+    if (session === generation) retrySync();
+  } finally {
+    starting = false;
+    if (session !== generation && signedIn) connect();
+  }
+}
+
+async function resync() {
+  if (!navigator.onLine) return;
+  try {
+    await refresh();
+    connect();
+  } catch (error) {
+    if (signedIn) {
+      connection(false);
+      retry = setTimeout(resync, 3000);
+    } else if (error.message !== 'ログインしてください。') {
+      message(error.message);
+    }
+  }
+}
+
+function renderSummary() {
+  const { counts, expected, collected, remaining, progress } = totals(people);
+  const metrics = element('dl', '', { className: 'grid metrics' });
+  for (const [label, value] of [
+    ['一次会参加', counts.first + '名'], ['二次会参加', counts.second + '名'],
+    ['集金予定', yen(expected)], ['集金済み', yen(collected)], ['未集金', yen(remaining)], ['集金進捗', progress + '%'],
+  ]) {
+    const item = element('div');
+    item.append(element('dt', label), element('dd', value));
+    metrics.append(item);
+  }
+  const bar = element('progress', '', { max: 100, value: progress });
+  bar.setAttribute('aria-label', '集金進捗');
+  $('summary').replaceChildren(element('h2', '集金状況'), metrics, bar);
+}
+
+const compare = new Intl.Collator('ja', { numeric: true });
+const rank = { yes: 0, pending: 1, no: 2 };
+
+function renderPeople() {
+  const search = normalize($('search').value);
+  const sort = $('sort').value;
+  const visible = people.filter(person =>
+    [person.name, person.className, person.club].some(value => normalize(value).includes(search)) &&
+    (!$('unpaid').checked || events.some(({ key }) => unpaid(person, key))));
+  visible.sort((a, b) => {
+    const ordered = sort === 'attendance'
+      ? rank[a.first] - rank[b.first] || rank[a.second] - rank[b.second]
+      : Number(!a[sort]) - Number(!b[sort]) || compare.compare(a[sort], b[sort]);
+    return ordered || compare.compare(a.name, b.name) || a.id - b.id;
+  });
+  $('result').textContent = visible.length + ' / ' + people.length + '名';
+  let cursor = $('people').firstChild;
+  for (const person of visible) {
+    let card = cards.get(person.id);
+    if (card?.version !== person.version) {
+      const previous = card;
+      card = personCard(person, previous?.node.querySelector('details')?.open);
+      if (previous?.node.parentNode === $('people')) {
+        if (cursor === previous.node) cursor = card.node;
+        previous.node.replaceWith(card.node);
+      }
+      cards.set(person.id, card);
+    }
+    if (card.node !== cursor) $('people').insertBefore(card.node, cursor);
+    cursor = card.node.nextSibling;
+  }
+  while (cursor) {
+    const next = cursor.nextSibling;
+    cursor.remove();
+    cursor = next;
+  }
+  connection(online);
+}
+
+function button(text, action, className = '') {
+  const control = element('button', text, { type: 'button', className });
+  control.dataset.write = '';
+  control.addEventListener('click', action);
+  return control;
+}
+
+function attendance(key, label, value) {
+  const group = element('label', label);
+  const select = element('select', '', { name: key });
+  for (const [option, text] of Object.entries(statuses)) select.append(element('option', text, { value: option, defaultSelected: option === value }));
+  select.value = value;
+  group.append(select);
+  return { group, select };
+}
+
+function personCard(person, open = false) {
+  const update = (action, details = {}) => write('update', { id: person.id, version: person.version, action, ...details });
+  const node = element('article', '', { className: 'panel card' });
+  node.append(element('h2', person.name));
+  const meta = [person.className, person.club].filter(Boolean).join(' ／ ');
+  if (meta) node.append(element('p', meta, { className: 'meta' }));
+  const grid = element('div', '', { className: 'grid' });
+  for (const { key, label, amount } of events) {
+    const event = element('div', '', { className: 'event' });
+    const { group, select } = attendance(key, label + ' ' + yen(amount), person[key]);
+    select.dataset.write = '';
+    select.onchange = () => {
+      const value = select.value;
+      select.value = person[key];
+      update('attendance', { event: key, value });
+    };
+    event.append(group);
+    const paid = person[key + 'Paid'];
+    if (person[key] === 'yes') {
+      event.append(button(paid ? '集金済み・取消' : '未集金・集金確認', () => {
+        if (!paid) update('collect', { event: key });
+        else if (confirm(person.name + 'さんの' + label + 'の集金記録を取り消しますか？')) {
+          update('undo', { event: key, confirmed: true });
+        }
+      }, paid ? 'paid' : 'unpaid'));
+      if (paid) event.append(element('small', formatTime(paid)));
+    } else {
+      event.append(element('small', '集金対象外'));
+    }
+    grid.append(event);
+  }
+  node.append(grid);
+  if (events.every(({ key }) => unpaid(person, key))) {
+    node.append(button('まとめて集金 ' + yen(events.reduce((sum, event) => sum + event.amount, 0)),
+      () => update('collect', { event: 'both' }), 'primary combined'));
+  }
+
+  const extra = element('details', '', { className: 'extra', open });
+  extra.append(element('summary', person.memo ? '集金メモあり・回答コメント・履歴' : '集金メモ・回答コメント・履歴'));
+  if (person.comment) {
+    extra.append(element('strong', '回答コメント'), element('p', person.comment, { className: 'comment' }));
+  }
+  const form = element('form');
+  const memoLabel = element('label', '集金係メモ');
+  const memo = element('textarea', '', { maxLength: 2000, rows: 2 });
+  memo.value = drafts.get(person.id)?.value ?? person.memo;
+  const draft = () => {
+    const previous = drafts.get(person.id);
+    drafts.set(person.id, { value: memo.value, original: previous?.original ?? person.memo });
+  };
+  memo.oninput = draft;
+  memoLabel.append(memo);
+  const quick = element('div', '', { className: 'quick' });
+  for (const value of ['後で支払う', '立替済み', '要確認']) {
+    quick.append(button(value, () => {
+      const next = [memo.value.trim(), value].filter(Boolean).join('\n');
+      if (memo.value.split('\n').includes(value)) return;
+      if (next.length > memo.maxLength) return message('集金メモの文字数が上限を超えています。');
+      memo.value = next;
+      draft();
+    }));
+  }
+  const save = element('button', 'メモを保存', { className: 'primary' });
+  save.dataset.write = '';
+  form.append(memoLabel, quick, save);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const original = drafts.get(person.id)?.original;
+    if (original !== undefined && original !== person.memo &&
+        !confirm('他の端末で集金メモが更新されました。\n現在の保存内容\n' + person.memo + '\n\n編集中のメモで置き換えますか？')) return;
+    const value = memo.value;
+    if (await update('memo', { value }) && drafts.get(person.id)?.value === value) drafts.delete(person.id);
+  };
+  const history = element('div', '', { className: 'history' });
+  const showHistory = element('button', '更新履歴を表示', { type: 'button' });
+  showHistory.onclick = async () => {
+    try {
+      const records = await api('history/' + person.id);
+      history.replaceChildren(...records.map(record => {
+        const changes = historyChanges(record);
+        return element('p', formatTime(record.at) + '　' + changes);
+      }));
+    } catch (error) { message(error.message); }
+  };
+  extra.append(form, showHistory, history);
+  node.append(extra);
+  return { node, version: person.version };
+}
+
+function historyChanges(record) {
+  const labels = { import: '初期登録', create: '参加者追加', attendance: '出欠変更',
+    collect: '集金確認', undo: '集金取消', memo: '集金メモ更新' };
+  if (!record.before_data) return labels[record.action];
+  const before = JSON.parse(record.before_data);
+  const after = JSON.parse(record.after_data);
+  const changes = [];
+  for (const { key, label } of events) {
+    if (before[key] !== after[key]) changes.push(label + ' ' + statuses[before[key]] + ' → ' + statuses[after[key]]);
+    if (before[key + 'Paid'] !== after[key + 'Paid']) changes.push(label);
+  }
+  if (before.memo !== after.memo) changes.push((before.memo || '空欄') + ' → ' + (after.memo || '空欄'));
+  return [labels[record.action], ...changes].join('　');
+}
+
+async function write(path, data) {
+  if (!online || busy) return false;
+  busy = true;
+  connection(online);
+  message();
+  try {
+    await api(path, data);
+  } catch (error) {
+    message(error.message);
+    return false;
+  } finally {
+    try { await refresh(); } catch { connection(false); }
+    busy = false;
+    connection(online);
+  }
+  return signedIn;
+}
+
+$('login').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button');
+  const data = Object.fromEntries(new FormData(form));
+  form.reset();
+  submit.disabled = true;
+  message();
+  try {
+    await api('login', data);
+    await resync();
+  } catch (error) { message(error.message); }
+  finally { submit.disabled = false; }
+};
+$('logout').onclick = async () => {
+  try {
+    await api('logout', {});
+    showLogin();
+    message();
+  } catch (error) { message(error.message); }
+};
+$('create').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (await write('create', Object.fromEntries(new FormData(form)))) {
+    form.reset();
+    for (const { key } of events) form.elements[key].value = 'pending';
+    $('add').open = false;
+    $('search').value = '';
+    $('unpaid').checked = false;
+    renderPeople();
+  }
+};
+$('import').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    const file = form.elements.file.files[0];
+    if (file.size > 2_000_000) throw new Error('初期名簿ファイルが大きすぎます。');
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.people)) throw new Error('初期名簿の形式を確認してください。');
+    if (confirm(data.people.length + '名を初期名簿に登録しますか？') && await write('import', data)) form.reset();
+  } catch (error) { message(error.message); }
+};
+for (const { key, label } of events) $('add-attendance').append(attendance(key, label, 'pending').group);
+for (const id of ['search', 'sort', 'unpaid']) $(id).addEventListener('input', renderPeople);
+window.addEventListener('offline', () => connection(false));
+window.addEventListener('online', resync);
+window.addEventListener('pageshow', resync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn) {
+    listener?.();
+    listener = undefined;
+    connection(false);
+    resync();
+  } });
+connection(false);

@@ -1,0 +1,11 @@
+.env*
+dist/
+node_modules/
+*.csv
+*.private.json
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
+.secret.local
+
+.wrangler/

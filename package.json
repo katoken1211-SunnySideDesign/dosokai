@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && npx --yes --package=firebase-tools@15.38.1 firebase emulators:start --project demo-dosokai",
+    "deploy": "npm run build && npx --yes --package=firebase-tools@15.38.1 firebase deploy --only hosting,functions,firestore:rules",
+    "test:integration": "node tests/integration.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "firebase": "13.4.0"
+  }
+}

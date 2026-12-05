@@ -222,6 +222,21 @@ License: MIT
       .reunion-menu li a:hover { background: #eef7f6; }
       .reunion-admin-link { border-top: 1px solid #d5e4e8; margin-top: .25rem; padding-top: .25rem; color: #2468a6; font-weight: 700; }
       .reunion-nav :focus-visible { outline: 2px solid #5dc2af; outline-offset: 2px; }
+      .reunion-media { background: #edf7f6; border-bottom: 1px solid #afd7d4; color: #103443; }
+      .reunion-media[hidden] { display: none; }
+      .reunion-media-inner { width: min(100% - 1.5rem, 72rem); margin-inline: auto; padding-block: .85rem; display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
+      .reunion-media h2 { margin: 0; font-weight: 700; font-size: 1rem; }
+      .reunion-media-actions { flex: 1 1 22rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+      .reunion-media-actions a { min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: .55rem; padding: .45rem .55rem; font-weight: 700; font-size: .875rem; line-height: 1.35; }
+      .reunion-media-upload { background: #2468a6; color: #fff; border: 1px solid #2468a6; }
+      .reunion-media-view { background: #fff; color: #103443; border: 1px solid #648e9c; }
+      .reunion-media-actions a:hover { box-shadow: 0 2px 8px #10344330; }
+      .reunion-media-actions a:focus-visible { outline: 2px solid #2468a6; outline-offset: 2px; }
+      @media (min-width: 48rem) {
+        .reunion-media-inner { justify-content: space-between; }
+        .reunion-media-actions { flex: 0 1 auto; grid-template-columns: repeat(2, minmax(12rem, 1fr)); }
+      }
+
     </style>
   </head>
   <body>
@@ -238,6 +253,15 @@ License: MIT
         </details>
       </nav>
     </header>
+    <section class="reunion-media" aria-labelledby="reunion-media-title" hidden>
+      <div class="reunion-media-inner">
+        <h2 id="reunion-media-title">同窓会の写真・動画</h2>
+        <div class="reunion-media-actions">
+          <a class="reunion-media-upload" href="__REUNION_MEDIA_UPLOAD__" referrerpolicy="no-referrer">写真や動画を投稿する</a>
+          <a class="reunion-media-view" href="__REUNION_MEDIA_VIEW__" referrerpolicy="no-referrer">写真や動画を閲覧・保存する</a>
+        </div>
+      </div>
+    </section>
     <div id="root"></div>
     <script>
       const reunionMenu = document.querySelector('.reunion-menu');

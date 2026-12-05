@@ -18,6 +18,10 @@ npm run dev
 
 既存の公開CSVをローカルで確認する場合は、`functions/.env.local` に `PREVIEW_ATTENDEES_SHEET_ID` と `PREVIEW_QUIZ_SHEET_ID` を設定します。エミュレーターは公開表示に必要な列だけを返し、参加予定メンバーは掲載許可のある回答だけを使用します。本番では以下の専用フィードを指定します。既存の公開CSVから移行中は、サーバー側だけに `SOURCE_ATTENDEES_SHEET_ID` と `SOURCE_QUIZ_SHEET_ID` を設定でき、同じ列制限を適用します。元シートの共有は Google 側で管理します。
 
+### 写真・動画リンク
+
+`photo-links.private.json` に投稿用の `upload` と閲覧・保存用の `view` を HTTPS の共有 URL として設定します。このファイルは Git の管理対象外です。本番用ビルドは `npm run build -- --require-photo-links` で設定漏れを検出できます。リンクは公開サイトのボタンから利用できます。
+
 ## 公開前に行うこと
 
 1. 元の出欠フォーム・クイズフォームの回答シートを所有者が確認し、共有範囲を幹事など必要な人に限定します。旧 GitHub Pages から参照していた元シートは、Google 側で共有を制限するまで既知の URL から取得できます。

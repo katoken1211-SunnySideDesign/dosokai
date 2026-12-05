@@ -1,16 +1,19 @@
-import { events, normalize, statuses, totals, unpaid } from './model.js';
+import { events, normalize, statuses, totals, unpaid } from '../functions/model.mjs';
+import { initializeApp } from 'firebase/app';
+import { connectAuthEmulator, initializeAuth, inMemoryPersistence, signInWithCustomToken, signOut } from 'firebase/auth';
+import { connectFirestoreEmulator, doc, getFirestore, onSnapshot } from 'firebase/firestore';
 
 const $ = id => document.getElementById(id);
 const yen = value => value.toLocaleString('ja-JP') + '円';
 const time = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'short' });
 const formatTime = value => time.format(new Date(value));
 let people = [];
-let socket;
+let listener;
+let starting = false;
+let firebase;
 let online = false;
 let busy = false;
 let retry;
-let heartbeat;
-let pendingPing = false;
 let refreshQueue = Promise.resolve();
 let signedIn = false;
 let generation = 0;
@@ -55,10 +58,10 @@ function showLogin() {
   generation++;
   signedIn = false;
   clearTimeout(retry);
-  clearInterval(heartbeat);
-  const previous = socket;
-  socket = undefined;
-  previous?.close();
+  listener?.();
+  listener = undefined;
+  const auth = firebase?.auth;
+  if (auth) signOut(auth).catch(() => {});
   people = [];
   drafts.clear();
   cards.clear();
@@ -89,41 +92,56 @@ function refresh() {
   return run;
 }
 
-function connect() {
-  if (!signedIn || socket || !navigator.onLine) return;
-  const url = new URL('./api/live', location.href);
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const peer = new WebSocket(url);
-  socket = peer;
-  const reconnect = () => {
-    if (socket !== peer) return;
-    socket = undefined;
-    clearInterval(heartbeat);
+async function connect() {
+  if (!signedIn || listener || starting || !navigator.onLine) return;
+  starting = true;
+  const session = generation;
+  const retrySync = () => {
+    listener?.();
+    listener = undefined;
     connection(false);
-    peer.close();
     clearTimeout(retry);
-    if (signedIn) retry = setTimeout(resync, 2000);
+    if (signedIn) retry = setTimeout(resync, 3000);
   };
-  peer.onopen = async () => {
-    try {
-      await refresh();
-      if (socket !== peer) return;
-      connection(true);
-      pendingPing = false;
-      heartbeat = setInterval(() => {
-        if (pendingPing || peer.readyState !== WebSocket.OPEN) return reconnect();
-        pendingPing = true;
-        peer.send('ping');
-      }, 5000);
-    } catch { reconnect(); }
-  };
-  peer.onmessage = event => {
-    if (socket !== peer) return;
-    if (event.data === 'pong') pendingPing = false;
-    if (event.data === 'change') refresh().catch(reconnect);
-  };
-  peer.onclose = reconnect;
-  peer.onerror = reconnect;
+  try {
+    const { token, project, emulator } = await api('sync');
+    if (session !== generation) return;
+    if (!firebase) {
+      let config = { projectId: project, apiKey: 'demo-key' };
+      if (!emulator) {
+        const response = await fetch('/__/firebase/init.json');
+        if (!response.ok) throw new Error('Firebase の Web アプリ設定を確認してください。');
+        config = await response.json();
+        if (config.projectId !== project) throw new Error('Firebase のプロジェクト設定が一致しません。');
+      }
+      const app = initializeApp(config);
+      const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+      const db = getFirestore(app);
+      if (emulator) {
+        connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+        connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      }
+      firebase = { auth, db };
+    }
+    if (session !== generation) return;
+    await signInWithCustomToken(firebase.auth, token);
+    if (session !== generation) return;
+    listener = onSnapshot(doc(firebase.db, 'reunionSync', 'revision'), { includeMetadataChanges: true }, snapshot => {
+      if (session !== generation) return;
+      if (snapshot.metadata.fromCache) {
+        connection(false);
+        return;
+      }
+      refresh().then(() => {
+        if (session === generation) connection(navigator.onLine);
+      }).catch(retrySync);
+    }, retrySync);
+  } catch {
+    if (session === generation) retrySync();
+  } finally {
+    starting = false;
+    if (session !== generation && signedIn) connect();
+  }
 }
 
 async function resync() {
@@ -327,7 +345,7 @@ async function write(path, data) {
     message(error.message);
     return false;
   } finally {
-    try { await refresh(); } catch { connection(false); socket?.close(); }
+    try { await refresh(); } catch { connection(false); }
     busy = false;
     connection(online);
   }
@@ -380,8 +398,13 @@ $('import').onsubmit = async event => {
 };
 for (const { key, label } of events) $('add-attendance').append(attendance(key, label, 'pending').group);
 for (const id of ['search', 'sort', 'unpaid']) $(id).addEventListener('input', renderPeople);
-window.addEventListener('offline', () => { connection(false); socket?.close(); });
+window.addEventListener('offline', () => connection(false));
 window.addEventListener('online', resync);
 window.addEventListener('pageshow', resync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn) resync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && signedIn) {
+    listener?.();
+    listener = undefined;
+    connection(false);
+    resync();
+  } });
 connection(false);

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import WebSocket from 'ws';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { connectAuthEmulator, initializeAuth, inMemoryPersistence, signInWithCustomToken } from 'firebase/auth';
+import { connectFirestoreEmulator, doc, getDocFromServer, getFirestore, onSnapshot } from 'firebase/firestore';
 
 const base = process.env.TEST_BASE_URL;
 const password = process.env.TEST_ADMIN_PASSWORD;
-assert(base && password, 'Set TEST_BASE_URL and TEST_ADMIN_PASSWORD for an empty local Worker.');
+assert(base && password, 'Set TEST_BASE_URL and TEST_ADMIN_PASSWORD for an empty Firebase emulator.');
 const request = (path, { cookie, body, origin = base } = {}) =>
   fetch(base + '/admin/api/' + path, {
     headers: { ...(cookie ? { Cookie: cookie } : {}),
@@ -27,20 +29,47 @@ const a = await login();
 const b = await login();
 assert.equal((await request('create', { cookie: a, body: {}, origin: 'https://example.invalid' })).status, 403);
 
-const live = new WebSocket(base.replace(/^http/, 'ws') + '/admin/api/live', {
-  headers: { Cookie: b, Origin: base },
-});
+const { token, project } = await (await request('sync', { cookie: b })).json();
+const app = initializeApp({ projectId: project, apiKey: 'demo-key' });
+const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+const store = getFirestore(app);
+connectFirestoreEmulator(store, '127.0.0.1', 8080);
+const signal = doc(store, 'reunionSync', 'revision');
+await assert.rejects(getDocFromServer(signal), { code: 'permission-denied' });
+await signInWithCustomToken(auth, token);
+await assert.rejects(getDocFromServer(doc(store, 'reunionSettings', 'setup')), { code: 'permission-denied' });
+
+let resolveReady;
+let resolveNotification;
+let rejectReady;
+let rejectNotification;
+const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+const notification = new Promise((resolve, reject) => { resolveNotification = resolve; rejectNotification = reject; });
+notification.catch(() => {});
+const timeout = setTimeout(() => {
+  const error = new Error('Firestore did not deliver a server snapshot');
+  rejectReady(error);
+  rejectNotification(error);
+}, 15000);
+const unsubscribe = onSnapshot(signal, { includeMetadataChanges: true }, snapshot => {
+  if (snapshot.metadata.fromCache) return;
+  resolveReady();
+  if (snapshot.exists()) resolveNotification(snapshot.data().number);
+}, error => { rejectReady(error); rejectNotification(error); });
 try {
-  await new Promise((resolve, reject) => { live.once('open', resolve); live.once('error', reject); });
-  const notification = new Promise(resolve => live.once('message', data => resolve(data.toString())));
+  await ready;
   const sample = { name: '架空 一郎', first: 'yes', second: 'yes', comment: '=1+1' };
   const absent = { name: '架空 二郎', first: 'no', second: 'pending' };
   assert.equal((await request('import', { cookie: a, body: { people: [sample, absent] } })).status, 200);
-  assert.equal(await notification, 'change');
+  assert.equal(await notification, 1);
   assert.equal((await request('import', { cookie: a, body: { people: [sample] } })).status, 409);
   assert.equal((await request('create', { cookie: b, body: { ...sample, name: '架空　一郎' } })).status, 409);
   const list = async () => (await (await request('people', { cookie: b })).json()).people;
-  const [person, other] = await list();
+  const findPerson = async name => (await list()).find(entry => entry.name === name);
+  const person = await findPerson(sample.name);
+  const other = await findPerson(absent.name);
+  await assert.rejects(getDocFromServer(doc(store, 'reunionPeople', person.id)), { code: 'permission-denied' });
   const update = (cookie, person, action, extra) => request('update', {
     cookie, body: { id: person.id, version: person.version, action, ...extra },
   });
@@ -50,17 +79,17 @@ try {
     update(b, person, 'collect', { event: 'both' }),
   ]);
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
-  let [paid] = await list();
+  let paid = await findPerson(sample.name);
   assert.match(paid.firstPaid, /^\d{4}-/);
   assert.equal(paid.firstPaid, paid.secondPaid);
   assert.equal((await update(b, paid, 'attendance', { event: 'first', value: 'no' })).status, 409);
   assert.equal((await update(b, paid, 'undo', { event: 'first' })).status, 400);
   assert.equal((await update(b, paid, 'undo', { event: 'first', confirmed: true })).status, 200);
-  [paid] = await list();
+  paid = await findPerson(sample.name);
   assert.equal(paid.firstPaid, null);
   assert.ok(paid.secondPaid);
   assert.equal((await update(b, paid, 'memo', { value: '立替済み' })).status, 200);
-  const [saved] = await list();
+  const saved = await findPerson(sample.name);
   assert.equal(saved.memo, '立替済み');
   assert.equal(saved.comment, '=1+1');
   const csv = await (await request('csv', { cookie: a })).text();
@@ -71,5 +100,7 @@ try {
   assert.equal((await request('people', { cookie: a })).status, 401);
   console.log('認証・初期登録・同期・競合・集金・取消・メモ・CSV・履歴 OK');
 } finally {
-  live.close();
+  clearTimeout(timeout);
+  unsubscribe();
+  await deleteApp(app);
 }

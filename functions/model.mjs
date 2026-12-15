@@ -1,6 +1,6 @@
 export const events = [
-  { key: 'first', label: '一次会', amount: 8000 },
-  { key: 'second', label: '二次会', amount: 5000 },
+  { key: 'first', label: '一次会', amount: 9000 },
+  { key: 'second', label: '二次会', amount: 6000 },
 ];
 export const statuses = { yes: '参加', pending: '保留', no: '欠席' };
 export const normalize = value => value.normalize('NFKC').replace(/\s+/gu, '').toLowerCase();

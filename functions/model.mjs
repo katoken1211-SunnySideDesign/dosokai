@@ -16,8 +16,9 @@ function collectionAmounts(expected, collected) {
 export function totals(people) {
   const byEvent = Object.fromEntries(events.map(({ key, amount }) => {
     const attendees = people.filter(person => person[key] === 'yes');
+    const pending = people.filter(person => person[key] === 'pending').length;
     const paid = attendees.filter(person => person[key + 'Paid']).length;
-    return [key, { attendees: attendees.length, ...collectionAmounts(attendees.length * amount, paid * amount) }];
+    return [key, { attendees: attendees.length, pending, ...collectionAmounts(attendees.length * amount, paid * amount) }];
   }));
   const expected = events.reduce((sum, { key }) => sum + byEvent[key].expected, 0);
   const collected = events.reduce((sum, { key }) => sum + byEvent[key].collected, 0);

@@ -173,6 +173,7 @@ function renderSummary() {
     const card = element('section', '', { className: 'summary-card summary-' + key });
     const heading = element('div', '', { className: 'summary-heading' });
     heading.append(element('h3', label), element('span', event.attendees + '名 × ' + yen(amount)));
+    if (key === 'second') heading.append(element('span', '保留 ' + event.pending + '名'));
     const amounts = element('dl', '', { className: 'amounts' });
     amounts.append(metric('集金予定', yen(event.expected)), metric('集金済み', yen(event.collected), 'amount-paid'));
     const bar = element('progress', '', { max: 100, value: event.progress });

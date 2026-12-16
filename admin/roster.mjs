@@ -12,3 +12,11 @@ export function groupRoster(rows) {
   }
   return { active, absent, attending, pending: active.length - attending };
 }
+
+// The caller's search, payment filter and ordering apply within each group.
+export function secondPartyRoster(rows, mode) {
+  if (mode === 'all') return rows;
+  const pending = rows.filter(person => person.second === 'pending');
+  const present = pending.filter(person => person.first === 'yes');
+  return mode === 'invite' ? present : present.concat(pending.filter(person => person.first !== 'yes'));
+}

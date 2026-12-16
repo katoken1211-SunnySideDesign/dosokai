@@ -105,3 +105,11 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: .5
 #absent-group { margin-top:1rem; border-top:1px solid var(--border); padding-top:.75rem }
 #absent-count { background:white; border:1px solid var(--border); border-radius:.75rem; padding:.85rem 1rem; color:var(--muted); font-size:.95rem }
 #absent-group[open] #absent-count { margin-bottom:.75rem }
+#roster-modes { display:grid; grid-template-columns:auto 1fr 1.65fr; gap:.35rem }
+#roster-modes button { display:flex; flex-wrap:wrap; gap:.12rem .45rem; justify-content:center; align-items:center; align-content:center; padding:.5rem .35rem; font-size:clamp(.75rem,3.2vw,.9rem); font-weight:700; line-height:1.45 }
+#roster-modes button[aria-pressed=true] { color:white; background:var(--blue); border-color:var(--blue) }
+#roster-modes span { white-space:nowrap; font-variant-numeric:tabular-nums }
+@media(max-width:480px) {
+  #roster-modes { grid-template-columns:1fr 2fr }
+  #roster-modes button:last-child { grid-column:1 / -1 }
+}

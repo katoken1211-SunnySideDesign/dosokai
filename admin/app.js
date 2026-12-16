@@ -1,4 +1,4 @@
-import { groupRoster } from './roster.mjs';
+import { groupRoster, secondPartyRoster } from './roster.mjs';
 import { canConfirm, transferEvents } from '../functions/transfers.mjs';
 import { events, normalize, statuses, totals, unpaid } from '../functions/model.mjs';
 import { initializeApp } from 'firebase/app';
@@ -78,6 +78,8 @@ function showLogin() {
   $('transfers').open = false;
   for (const id of ['create', 'import', 'login']) $(id).reset();
   $('search').value = '';
+  setRosterMode('all');
+  $('unpaid').checked = false;
   $('dashboard').hidden = true;
   $('login').hidden = false;
   connection(false);
@@ -249,21 +251,43 @@ const compare = new Intl.Collator('ja', { numeric: true });
 const rank = { yes: 0, pending: 1, no: 2 };
 
 let lastSearch = '';
+let rosterMode = 'all';
+function setRosterMode(mode) {
+  rosterMode = mode;
+  for (const control of $('roster-modes').querySelectorAll('button')) {
+    control.setAttribute('aria-pressed', String(control.value === mode));
+  }
+}
+for (const control of $('roster-modes').querySelectorAll('button')) {
+  control.onclick = () => {
+    setRosterMode(control.value);
+    renderPeople();
+  };
+}
 function renderPeople() {
   const search = normalize($('search').value);
   const sort = $('sort').value;
-  const visible = people.filter(person =>
+  const matches = people.filter(person =>
     [person.name, person.className, person.club].some(value => normalize(value).includes(search)) &&
     (!$('unpaid').checked || events.some(({ key }) => unpaid(person, key))));
-  visible.sort((a, b) => {
+  matches.sort((a, b) => {
     const ordered = sort === 'attendance'
       ? rank[a.first] - rank[b.first] || rank[a.second] - rank[b.second]
       : Number(!a[sort]) - Number(!b[sort]) || compare.compare(a[sort], b[sort]);
     return ordered || compare.compare(a.name, b.name) || compare.compare(a.id, b.id);
   });
+  const visible = secondPartyRoster(matches, rosterMode);
+  const inviteCount = secondPartyRoster(matches, 'invite').length;
+  $('pending-total').textContent = secondPartyRoster(matches, 'pending').length + '名';
+  $('invite-total').textContent = inviteCount + '名';
   const { active, absent, attending, pending } = groupRoster(visible);
   $('result').textContent = (visible.length === people.length ? '' : '該当 ' + visible.length + '名 ／ ') +
     '参加 ' + attending + '名 ・ 保留のみ ' + pending + '名 ・ 両方欠席 ' + absent.length + '名';
+  if (rosterMode === 'pending') {
+    $('result').textContent = '二次会保留 ' + visible.length + '名（うち一次会参加 ' + inviteCount + '名）';
+  } else if (rosterMode === 'invite') {
+    $('result').textContent = '声かけ対象 ' + visible.length + '名　一次会参加・二次会保留';
+  }
   const group = $('absent-group');
   $('absent-count').textContent = '一次会・二次会ともに欠席（' + absent.length + '名）';
   if (search !== lastSearch || group.hidden) group.open = Boolean(search && absent.length);
@@ -464,6 +488,8 @@ $('create').onsubmit = async event => {
     for (const { key } of events) form.elements[key].value = 'pending';
     $('add').open = false;
     $('search').value = '';
+  setRosterMode('all');
+  $('unpaid').checked = false;
     $('unpaid').checked = false;
     renderPeople();
   }

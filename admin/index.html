@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>幹事専用ページ | 鎌高38期生同窓会</title>
-  <link rel="stylesheet" href="./style.css?v=2">
-  <script type="module" src="./app.js?v=3"></script>
+  <link rel="stylesheet" href="./style.css?v=4">
+  <script type="module" src="./app.js?v=4"></script>
 </head>
 <body>
   <header class="site-header"><div class="wrap">
@@ -31,6 +31,10 @@
             <button id="logout" type="button">ログアウト</button>
           </div>
         </div>
+        <details class="panel" id="transfers">
+          <summary id="transfer-count" aria-live="polite">入金確認待ちを読み込み中</summary>
+          <div id="transfer-list"></div>
+        </details>
         <div id="summary"></div>
       </section>
       <section aria-labelledby="roster-title" class="roster">

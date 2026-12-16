@@ -96,6 +96,36 @@ try {
   assert.ok(csv.includes('"\x27=1+1"') && csv.includes('立替済み'));
   const history = await (await request('history/' + person.id, { cookie: a })).json();
   assert.deepEqual(history.map(record => record.action), ['memo', 'undo', 'collect', 'import']);
+  const report = { name:sample.name, payer:'カクウ イチロウ', date:'2026-01-01', amount:9000 };
+  const pending = async () => (await (await request('people', {cookie:b})).json()).transfers;
+  assert.equal((await request('transfer-report', {body:report,origin:'https://example.invalid'})).status,403);
+  assert.equal((await request('transfer-report', {body:{...report,amount:500}})).status,400);
+  const submissions = await Promise.all([1,2].map(() => request('transfer-report', {body:report})));
+  for (const response of submissions) {
+    assert.equal(response.status,202);
+    assert.deepEqual(await response.json(),{accepted:true});
+  }
+  const reports = await pending();
+  assert.equal(reports.length,1);
+  assert.equal((await findPerson(sample.name)).firstPaid,null);
+  await assert.rejects(getDocFromServer(doc(store,'reunionTransfers',reports[0].id)),{code:'permission-denied'});
+  const body = {reportId:reports[0].id,decision:'confirm',confirmed:true,id:saved.id,version:saved.version};
+  assert.equal((await request('review-transfer',{body})).status,401);
+  assert.equal((await request('review-transfer',{body:{...body,id:other.id,version:other.version},cookie:a})).status,409);
+  const reviews = await Promise.all([a,b].map(cookie => request('review-transfer',{body,cookie})));
+  assert.deepEqual(reviews.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await pending()).length,0);
+  const confirmed = await findPerson(sample.name);
+  assert.ok(confirmed.firstPaid);
+  assert.equal(confirmed.secondPaid,saved.secondPaid);
+  assert.equal((await request('transfer-report',{body:report})).status,202);
+  assert.equal((await pending()).length,0);
+  await request('transfer-report',{body:{...report,amount:6000}});
+  const [extra] = await pending();
+  assert.equal((await request('review-transfer',{cookie:a,body:{...body,reportId:extra.id,decision:'dismiss'}})).status,200);
+  assert.equal((await pending()).length,0);
+  assert.deepEqual(await findPerson(sample.name),confirmed);
+  console.log('振込報告・二重送信・確認権限・競合・除外 OK');
   assert.equal((await request('logout', { cookie: a, body: {} })).status, 200);
   assert.equal((await request('people', { cookie: a })).status, 401);
   console.log('認証・初期登録・同期・競合・集金・取消・メモ・CSV・履歴 OK');

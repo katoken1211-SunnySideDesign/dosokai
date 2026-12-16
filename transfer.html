@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>振り込み完了の報告 | 鎌高38期生同窓会</title>
+<link rel="stylesheet" href="./admin/style.css">
+<style>
+main.wrap{max-width:32rem}main .panel{padding:clamp(1rem,4vw,1.75rem);border-top:4px solid var(--teal)}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem}
+header img{width:min(56vw,220px)}a{color:var(--blue)}p{line-height:1.65;font-size:.92rem}
+form{display:grid;gap:1rem}input,select{min-width:0;box-sizing:border-box}label{min-width:0}
+small{color:var(--muted);font-weight:400}#error{color:#9d3211;margin:0}button.primary{padding:.85rem}
+</style>
+</head>
+<body><main class="wrap">
+<header><img src="./dosokai.png" alt="鎌高38期生同窓会"><a href="./">サイトに戻る</a></header>
+<section class="panel">
+<h1>振り込み完了の報告</h1>
+<div id="entry">
+<p>振込先はグループLINEのアナウンスをご確認ください。銀行でのお振り込みが済んだら、こちらから幹事にお知らせください。</p>
+<form method="post" action="./admin/api/transfer-report">
+<label>氏名<input name="name" required maxlength="80" autocomplete="name" placeholder="出欠登録時のお名前"></label>
+<label>振込名義（カタカナ）<input name="payer" required maxlength="80" placeholder="例　カマコウ タロウ" autocomplete="off"><small>銀行に表示される振込人のお名前</small></label>
+<label>振込日<input name="date" type="date" required min="2026-01-01"></label>
+<label>振込金額<select name="amount" required><option value="">選択してください</option>
+<option value="9000">一次会のみ　9,000円</option><option value="6000">二次会のみ　6,000円</option><option value="15000">両方　15,000円</option></select></label>
+<small>入力内容は幹事が入金の照合に使用します。口座番号や暗証番号は入力しないでください。</small>
+<p id="error" role="alert" hidden></p>
+<button class="primary" disabled>振り込み完了を報告する</button>
+</form></div>
+<div id="done" hidden tabindex="-1"><h2>報告を受け付けました</h2><p>幹事が銀行の入金明細を確認します。再送は不要です。訂正がある場合は幹事にご連絡ください。</p><a href="./">同窓会サイトへ戻る</a></div>
+</section></main>
+<script>
+const form = document.querySelector('form');
+const submit = form.querySelector('button');
+const error = document.getElementById('error');
+form.elements.date.max = new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+form.onsubmit = async event => {
+  event.preventDefault();
+  if (submit.disabled) return;
+  submit.disabled = true;
+  submit.textContent = '送信中…';
+  error.hidden = true;
+  const data = Object.fromEntries(new FormData(form));
+  data.amount = Number(data.amount);
+  try {
+    const response = await fetch(form.action, {
+      method:'POST', credentials:'omit', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(data), signal:AbortSignal.timeout(15000)
+    });
+    const result = await response.json();
+    if (!response.ok || !result.accepted) {
+      error.textContent = result.error || '報告を送信できませんでした。';
+      error.hidden = false;
+      return;
+    }
+    form.reset();
+    document.getElementById('entry').hidden = true;
+    const done = document.getElementById('done');
+    done.hidden = false;
+    done.focus();
+  } catch {
+    error.textContent = '送信結果を確認できませんでした。通信状況を確認して同じ内容で再送してください。';
+    error.hidden = false;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = '振り込み完了を報告する';
+  }
+};
+submit.disabled = false;
+</script></body></html>

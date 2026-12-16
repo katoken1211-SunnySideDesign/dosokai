@@ -1,3 +1,4 @@
+import { validateTransfer, transferEvents, canConfirm } from './transfers.mjs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -75,6 +76,63 @@ function allowedOrigin(origin) {
     .some(value => value && value === origin);
 }
 
+const reports = db.collection('reunionTransfers');
+
+async function submitReport(req) {
+  if (req.rawBody.length > 2048) fail('入力内容を確認してください。', 413);
+  const report = validateTransfer(input(req));
+  if (!report) fail('氏名、振込名義、振込日、金額を確認してください。');
+  const id = hash(JSON.stringify([normalize(report.name), normalize(report.payer), report.date, report.amount])).toString('hex');
+  const ref = reports.doc(id);
+  const limit = settings.doc('transferRate');
+  await db.runTransaction(async tx => {
+    const [previous, counter] = await tx.getAll(ref, limit);
+    const now = Date.now();
+    // A single bounded, rolling window for this small event. Never store raw IPs.
+    const recent = (counter.data()?.recent ?? []).filter(t => t.at > now - 60000);
+    const source = hash(req.ip || 'unknown').toString('hex');
+    if (recent.length >= 60 || recent.filter(t => t.source === source).length >= 10) {
+      fail('送信が集中しています。1分後にお試しください。', 429);
+    }
+    tx.set(limit, { recent: [...recent, { at: now, source }] });
+    if (previous.exists) return;
+    tx.create(ref, { ...report, state: 'pending', created: new Date(now).toISOString() });
+    tx.set(revision, { number: FieldValue.increment(1) }, { merge: true });
+  });
+}
+
+async function reviewReport(session, data) {
+  if (typeof data.reportId !== 'string' || !hex.test(data.reportId) ||
+      !['confirm','dismiss'].includes(data.decision) || data.confirmed !== true) fail('確認が必要です。');
+  const ref = reports.doc(data.reportId);
+  return db.runTransaction(async tx => {
+    requireSession(await tx.get(session));
+    const report = (await tx.get(ref)).data();
+    if (report?.state !== 'pending') fail('処理済みです。最新の一覧をご確認ください。', 409);
+    const at = new Date().toISOString();
+    if (data.decision === 'confirm') {
+      if (typeof data.id !== 'string' || !hex.test(data.id)) fail('名簿から参加者を選択してください。');
+      const target = people.doc(data.id);
+      const before = (await tx.get(target)).data();
+      if (!before || before.version !== data.version || !canConfirm(before, report.amount)) {
+        fail('出欠・金額・集金状況が一致しません。名簿を確認してください。', 409);
+      }
+      const after = { ...before, version: before.version + 1 };
+      for (const { key } of transferEvents(report.amount)) {
+        after[key + 'Paid'] = at;
+        after[key + 'Transfer'] = ref.id;
+      }
+      tx.set(target, after);
+      record(tx, target, at, 'transfer', before, after);
+      tx.update(ref, { state: 'confirmed', personId: target.id, reviewed: at });
+    } else {
+      tx.update(ref, { state: 'dismissed', reviewed: at });
+    }
+    tx.set(revision, { number: FieldValue.increment(1) }, { merge: true });
+    return {};
+  });
+}
+
 async function login(req, res) {
   const expected = password.value();
   if (!expected) fail('管理ページの認証が未設定です。', 503);
@@ -122,6 +180,7 @@ function applyChange(before, data, at) {
     case 'undo':
       if (!events.some(({ key }) => key === data.event) || data.confirmed !== true) fail('取消の確認が必要です。');
       after[data.event + 'Paid'] = null;
+      delete after[data.event + 'Transfer'];
       break;
     case 'memo':
       after.memo = field(data.value, 2000);
@@ -213,9 +272,16 @@ export const reunion = onRequest({
     const route = path.slice('/admin/api/'.length);
     if (req.method === 'POST') {
       if (!allowedOrigin(req.get('origin'))) fail('同じサイトから操作してください。', 403);
+      if (route === 'transfer-report') {
+        await submitReport(req);
+        return res.status(202).json({ accepted: true });
+      }
       if (route === 'login') return await login(req, res);
     }
     const session = sessionRef(req);
+    if (req.method === 'POST' && route === 'review-transfer') {
+      return res.json(await reviewReport(session, input(req)));
+    }
     if (req.method === 'POST' && ['import', 'create', 'update'].includes(route)) {
       return res.json(await mutate(route, session, input(req)));
     }
@@ -223,8 +289,12 @@ export const reunion = onRequest({
 
     if (req.method === 'GET') {
       if (route === 'people') {
-        const [roster, initialized] = await Promise.all([listPeople(), setup.get()]);
-        return res.json({ people: roster, initialized: initialized.exists });
+        const [roster, initialized, pending] = await Promise.all([
+          listPeople(), setup.get(), reports.where('state', '==', 'pending').get(),
+        ]);
+        const transfers = pending.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+          .sort((a,b) => a.created.localeCompare(b.created));
+        return res.json({ people: roster, transfers, initialized: initialized.exists });
       }
       if (route === 'sync') {
         const token = await getAuth().createCustomToken(session.id, { reunion: true });

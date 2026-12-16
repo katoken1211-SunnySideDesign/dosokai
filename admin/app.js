@@ -1,3 +1,4 @@
+import { canConfirm, transferEvents } from '../functions/transfers.mjs';
 import { events, normalize, statuses, totals, unpaid } from '../functions/model.mjs';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, initializeAuth, inMemoryPersistence, signInWithCustomToken, signOut } from 'firebase/auth';
@@ -67,6 +68,9 @@ function showLogin() {
   cards.clear();
   $('people').replaceChildren();
   $('summary').replaceChildren();
+  $('transfer-list').replaceChildren();
+  $('transfer-count').textContent = '';
+  $('transfers').open = false;
   for (const id of ['create', 'import', 'login']) $(id).reset();
   $('search').value = '';
   $('dashboard').hidden = true;
@@ -86,6 +90,7 @@ function refresh() {
     $('dashboard').hidden = false;
     signedIn = true;
     renderSummary();
+    renderTransfers(snapshot.transfers ?? []);
     renderPeople();
   });
   refreshQueue = run.catch(() => {});
@@ -163,6 +168,52 @@ function metric(label, value, className = '') {
   const item = element('div', '', { className });
   item.append(element('dt', label), element('dd', value));
   return item;
+}
+
+function renderTransfers(reports) {
+  const list = $('transfer-list');
+  const previous = new Map([...list.querySelectorAll('select')].map(s => [s.dataset.report, s.value]));
+  $('transfer-count').textContent = '入金確認待ち ' + reports.length + '件';
+  list.replaceChildren();
+  if (!reports.length) {
+    list.append(element('p', '確認待ちの振込報告はありません。'));
+    return;
+  }
+  list.append(element('p', '銀行の明細で振込名義・日付・金額を確認し、名簿から参加者を選んでください。'));
+  for (const report of reports) {
+    const row = element('div', '', { className: 'transfer-row' });
+    const eventNames = transferEvents(report.amount).map(e => e.label).join('・');
+    const label = element('label', '照合先（参加・未集金の方のみ）');
+    const select = element('select');
+    select.dataset.report = report.id;
+    const choices = people.filter(p => canConfirm(p, report.amount)).sort((a,b) => compare.compare(a.name,b.name));
+    select.add(new Option(choices.length ? '参加者を選択' : '対象者なし・出欠や集金状況をご確認ください', ''));
+    for (const p of choices) {
+      select.add(new Option([p.name,p.className].filter(Boolean).join(' ／ '), p.id));
+    }
+    const match = choices.find(p => p.id === previous.get(report.id)) ||
+      choices.find(p => normalize(p.name) === normalize(report.name));
+    if (match) select.value = match.id;
+    label.append(select);
+    const review = (decision, person) => write('review-transfer', {
+      decision, reportId: report.id, confirmed: true, id: person?.id, version: person?.version,
+    });
+    const actions = element('div', '', { className: 'quick' });
+    actions.append(button('入金を確認', () => {
+      const person = choices.find(p => p.id === select.value);
+      if (!person) return select.reportValidity();
+      if (confirm('銀行明細と照合しましたか？\n振込名義：' + report.payer + '\n' + report.date + '　' +
+        yen(report.amount) + '\n' + person.name + 'さんの' + eventNames + 'を集金済みにします。')) {
+        review('confirm', person);
+      }
+    }, 'primary'), button('重複・誤報として除外', () => {
+      if (confirm(report.name + 'さんの報告を確認待ちから外しますか？ 集金状況は変わりません。')) review('dismiss');
+    }));
+    select.required = true;
+    row.append(element('strong', report.name + '　' + yen(report.amount) + '（' + eventNames + '）'),
+      element('span', '振込名義　' + report.payer), element('span', '振込日　' + report.date), label, actions);
+    list.append(row);
+  }
 }
 
 function renderSummary() {
@@ -269,7 +320,7 @@ function personCard(person, open = false) {
           update('undo', { event: key, confirmed: true });
         }
       }, paid ? 'paid' : 'unpaid'));
-      if (paid) event.append(element('small', formatTime(paid)));
+      if (paid) event.append(element('small', (person[key + 'Transfer'] ? '振込確認済み　' : '') + formatTime(paid)));
     } else {
       event.append(element('small', '集金対象外'));
     }
@@ -335,7 +386,7 @@ function personCard(person, open = false) {
 
 function historyChanges(record) {
   const labels = { import: '初期登録', create: '参加者追加', attendance: '出欠変更',
-    collect: '集金確認', undo: '集金取消', memo: '集金メモ更新' };
+    transfer: '振込入金確認', collect: '集金確認', undo: '集金取消', memo: '集金メモ更新' };
   if (!record.before_data) return labels[record.action];
   const before = JSON.parse(record.before_data);
   const after = JSON.parse(record.after_data);

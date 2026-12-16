@@ -1,6 +1,6 @@
 export const events = [
-  { key: 'first', label: '一次会', amount: 8000 },
-  { key: 'second', label: '二次会', amount: 5000 },
+  { key: 'first', label: '一次会', amount: 9000 },
+  { key: 'second', label: '二次会', amount: 6000 },
 ];
 export const statuses = { yes: '参加', pending: '保留', no: '欠席' };
 export const normalize = value => value.normalize('NFKC').replace(/\s+/gu, '').toLowerCase();
@@ -16,8 +16,9 @@ function collectionAmounts(expected, collected) {
 export function totals(people) {
   const byEvent = Object.fromEntries(events.map(({ key, amount }) => {
     const attendees = people.filter(person => person[key] === 'yes');
+    const pending = people.filter(person => person[key] === 'pending').length;
     const paid = attendees.filter(person => person[key + 'Paid']).length;
-    return [key, { attendees: attendees.length, ...collectionAmounts(attendees.length * amount, paid * amount) }];
+    return [key, { attendees: attendees.length, pending, ...collectionAmounts(attendees.length * amount, paid * amount) }];
   }));
   const expected = events.reduce((sum, { key }) => sum + byEvent[key].expected, 0);
   const collected = events.reduce((sum, { key }) => sum + byEvent[key].collected, 0);

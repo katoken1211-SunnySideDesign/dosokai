@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>幹事専用ページ | 鎌高38期生同窓会</title>
-  <link rel="stylesheet" href="./style.css?v=4">
-  <script type="module" src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./style.css?v=6">
+  <script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
   <header class="site-header"><div class="wrap">
@@ -65,8 +65,17 @@
           </select></label>
           <label class="check"><input type="checkbox" id="unpaid"> 未集金者のみ</label>
         </div>
-        <p id="result"></p>
-        <div id="people"></div>
+        <div id="roster-modes" role="group" aria-label="二次会の声かけ対象">
+          <button type="button" value="all" aria-pressed="true">全員</button>
+          <button type="button" value="pending" aria-pressed="false">二次会保留<span id="pending-total"></span></button>
+          <button type="button" value="invite" aria-pressed="false">一次会参加・二次会保留<span id="invite-total"></span></button>
+        </div>
+        <p id="result" role="status"></p>
+        <div id="people" class="people-grid"></div>
+        <details id="absent-group" hidden>
+          <summary id="absent-count"></summary>
+          <div id="absent-people" class="people-grid"></div>
+        </details>
       </section>
     </section>
   </main>

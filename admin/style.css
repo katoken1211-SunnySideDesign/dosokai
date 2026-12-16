@@ -94,10 +94,14 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: .5
   .summary-heading span { font-size: .875rem; }
   .filters { grid-template-columns: 2fr 1fr auto; align-items: end; gap: 1rem; }
   .filters > label:first-child { grid-column: auto; }
-  #people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .75rem; }
-  #people .card { margin: 0; }
+  .people-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .75rem; }
+  .people-grid .card { margin: 0; }
 }
 #transfers { background:#fff8e9; border-color:#ebc684; padding-block:.35rem }
 #transfer-count { color:#83400f; font-size:1.05rem }
 .transfer-row { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; border-top:1px solid #ebc684; padding-block:1rem; overflow-wrap:anywhere }
 .transfer-row select { min-width:0 }
+
+#absent-group { margin-top:1rem; border-top:1px solid var(--border); padding-top:.75rem }
+#absent-count { background:white; border:1px solid var(--border); border-radius:.75rem; padding:.85rem 1rem; color:var(--muted); font-size:.95rem }
+#absent-group[open] #absent-count { margin-bottom:.75rem }

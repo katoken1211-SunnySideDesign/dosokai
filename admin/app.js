@@ -1,3 +1,4 @@
+import { groupRoster } from './roster.mjs';
 import { canConfirm, transferEvents } from '../functions/transfers.mjs';
 import { events, normalize, statuses, totals, unpaid } from '../functions/model.mjs';
 import { initializeApp } from 'firebase/app';
@@ -67,6 +68,10 @@ function showLogin() {
   drafts.clear();
   cards.clear();
   $('people').replaceChildren();
+  $('absent-people').replaceChildren();
+  $('absent-group').open = false;
+  $('absent-group').hidden = true;
+  lastSearch = '';
   $('summary').replaceChildren();
   $('transfer-list').replaceChildren();
   $('transfer-count').textContent = '';
@@ -243,6 +248,7 @@ function renderSummary() {
 const compare = new Intl.Collator('ja', { numeric: true });
 const rank = { yes: 0, pending: 1, no: 2 };
 
+let lastSearch = '';
 function renderPeople() {
   const search = normalize($('search').value);
   const sort = $('sort').value;
@@ -255,20 +261,33 @@ function renderPeople() {
       : Number(!a[sort]) - Number(!b[sort]) || compare.compare(a[sort], b[sort]);
     return ordered || compare.compare(a.name, b.name) || compare.compare(a.id, b.id);
   });
-  $('result').textContent = visible.length + ' / ' + people.length + '名';
-  let cursor = $('people').firstChild;
+  const { active, absent, attending, pending } = groupRoster(visible);
+  $('result').textContent = (visible.length === people.length ? '' : '該当 ' + visible.length + '名 ／ ') +
+    '参加 ' + attending + '名 ・ 保留のみ ' + pending + '名 ・ 両方欠席 ' + absent.length + '名';
+  const group = $('absent-group');
+  $('absent-count').textContent = '一次会・二次会ともに欠席（' + absent.length + '名）';
+  if (search !== lastSearch || group.hidden) group.open = Boolean(search && absent.length);
+  group.hidden = !absent.length;
+  lastSearch = search;
+  renderCards($('people'), active);
+  renderCards($('absent-people'), absent);
+  connection(online);
+}
+
+function renderCards(container, visible) {
+  let cursor = container.firstChild;
   for (const person of visible) {
     let card = cards.get(person.id);
     if (card?.version !== person.version) {
       const previous = card;
       card = personCard(person, previous?.node.querySelector('details')?.open);
-      if (previous?.node.parentNode === $('people')) {
+      if (previous?.node.parentNode === container) {
         if (cursor === previous.node) cursor = card.node;
         previous.node.replaceWith(card.node);
       }
       cards.set(person.id, card);
     }
-    if (card.node !== cursor) $('people').insertBefore(card.node, cursor);
+    if (card.node !== cursor) container.insertBefore(card.node, cursor);
     cursor = card.node.nextSibling;
   }
   while (cursor) {
@@ -276,7 +295,6 @@ function renderPeople() {
     cursor.remove();
     cursor = next;
   }
-  connection(online);
 }
 
 function button(text, action, className = '') {

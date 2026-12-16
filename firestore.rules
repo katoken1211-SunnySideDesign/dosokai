@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /reunionSync/revision {
+      allow get: if request.auth != null
+        && request.auth.token.reunion == true
+        && exists(/databases/$(database)/documents/reunionSessions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/reunionSessions/$(request.auth.uid)).data.expiresAt > request.time;
+    }
+  }
+}

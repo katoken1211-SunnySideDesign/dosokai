@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/admin', { recursive: true });
 for (const file of [
-  'dosokai.png', 'farmers-table-private-room.jpg', 'kamakoOGP.png', 'katoken.JPG',
+  'dosokai.png', 'kama-sheep.png', 'farmers-table-private-room.jpg', 'kamakoOGP.png', 'katoken.JPG',
   'admin/index.html', 'admin/style.css',
 ]) {
   await copyFile(file, 'dist/' + file);

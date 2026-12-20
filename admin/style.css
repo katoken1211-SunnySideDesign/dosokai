@@ -39,7 +39,6 @@ main { padding-block: 1.25rem 3rem; }
 .summary-heading span { display: block; color: var(--muted); font-size: .75rem; margin-top: .2rem; }
 .amounts, .overall { display: grid; gap: .5rem; margin: .75rem 0 0; }
 .amounts div { padding: .42rem .5rem; background: #edf4fa; border-radius: .5rem; }
-.amounts .amount-paid { background: #e1f5ee; color: #14583f; }
 dt { font-size: .75rem; }
 dd { margin: .1rem 0 0; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .amounts dd { font-size: clamp(1rem, 3.5vw, 1.65rem); }
@@ -81,8 +80,10 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: .5
 .event { display: grid; align-content: start; gap: .35rem; padding: .5rem; background: #edf4fa; border-radius: .65rem; }
 .event-second { background: #fff3eb; }
 .event button { font-size: .875rem; }
-.paid { background: #d8f4e5; border-color: #3f8462; color: #134e33; }
-.unpaid { background: #ffead4; border-color: #bd7539; color: #763600; }
+.paid, .unpaid { font-weight: 700; }
+.paid, .amounts .amount-paid { background: #00604d; border-color: #00483a; color: #fff; }
+.unpaid, .summary-footer span { background: #ffda54; border-color: #895000; color: #392100; }
+.summary-footer span { padding: .1rem .4rem; border-radius: .3rem; font-weight: 700; }
 .combined { width: 100%; margin-top: .6rem; }
 .comment, .history { white-space: pre-wrap; overflow-wrap: anywhere; }
 .extra { border-top: 1px solid var(--border); margin-top: .7rem; }
